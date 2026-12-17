@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>魔鬼辯論場｜雙 AI 攻防擂台</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {
+      background: radial-gradient(circle at top, #1e1b4b 0%, #09090b 65%);
+      min-height: 100vh;
+    }
+    .glass {
+      background: rgba(24, 24, 27, 0.78);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .hp-bar {
+      transition: width 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-6px); }
+      40% { transform: translateX(6px); }
+      60% { transform: translateX(-4px); }
+      80% { transform: translateX(4px); }
+    }
+    .shake { animation: shake 0.4s ease-in-out; }
+  </style>
+</head>
+<body class="text-zinc-100 font-sans antialiased">
+  <div class="max-w-4xl mx-auto px-4 py-8">
+    <!-- Header -->
+    <header class="text-center mb-8">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-medium mb-3">
+        <span>⚡ Dual-Agent Architecture</span>
+        <span>•</span>
+        <span>Agent A 攻擊手 × Agent B 冷酷裁判</span>
+      </div>
+      <h1 class="text-3xl md:text-4xl font-extrabold tracking-tight bg-gradient-to-r from-rose-400 via-amber-200 to-cyan-400 bg-clip-text text-transparent">
+        魔鬼辯論場｜雙 AI 攻防擂台
+      </h1>
+      <p class="text-zinc-400 text-sm mt-2">
+        上台提案、面試、口試前的壓力測試——撐過 3 回合極限質詢，拿到你的論點健檢報告
+      </p>
+    </header>
+
+    <!-- Error Toast -->
+    <div id="errorBox" class="hidden mb-4 p-4 rounded-xl bg-rose-950/80 border border-rose-500/50 text-rose-200 text-sm"></div>
+
+    <!-- ==================== 1. SETUP SCREEN ==================== -->
+    <section id="setupScreen" class="glass rounded-2xl p-6 md:p-8 shadow-2xl space-y-6">
+      <div>
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <label for="thesisInput" class="font-semibold text-zinc-200">
+            步驟 1：輸入你的主張、企劃或觀點
+          </label>
+          <span class="text-xs text-zinc-400">點下方範例可一鍵帶入測試 👇</span>
+        </div>
+
+        <!-- 一鍵範例按鈕（給老師跟 Demo 秒測用） -->
+        <div class="flex flex-wrap gap-2 mb-3">
+          <button type="button" onclick="fillPreset(0)" class="text-xs px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 transition">
+            💼 創業：AI 幫寫報告平台
+          </button>
+          <button type="button" onclick="fillPreset(1)" class="text-xs px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 transition">
+            🎓 論文：小模型取代 GPT 省 90% 成本
+          </button>
+          <button type="button" onclick="fillPreset(2)" class="text-xs px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 transition">
+            🔥 辯題：軟體業應永久遠距辦公
+          </button>
+        </div>
+
+        <textarea
+          id="thesisInput"
+          rows="4"
+          class="w-full rounded-xl bg-zinc-900/90 border border-zinc-700 focus:border-cyan-400 focus:outline-none p-4 text-zinc-100 placeholder-zinc-500"
+          placeholder="例如：我們團隊想開發一款針對大學生的 AI 專案管理工具，透過自動拆解任務來解決組員擺爛問題，並採每月 199 元訂閱制..."
+        ></textarea>
+      </div>
+
+      <div>
+        <label class="block font-semibold text-zinc-200 mb-3">
+          步驟 2：挑選你的魔鬼對手（Agent A）
+        </label>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3" id="personaGrid">
+          {% for p in personas %}
+          <button
+            type="button"
+            data-persona="{{ p.id }}"
+            data-name="{{ p.name }}"
+            data-avatar="{{ p.avatar }}"
+            onclick="selectPersona('{{ p.id }}')"
+            class="persona-card text-left p-4 rounded-xl border transition-all bg-zinc-900/70 border-zinc-700 hover:border-rose-400/70"
+          >
+            <div class="text-2xl mb-1">{{ p.avatar }}</div>
+            <div class="font-bold text-zinc-100">{{ p.name }}</div>
+            <div class="text-xs text-zinc-400 mt-1">{{ p.title }}</div>
+          </button>
+          {% endfor %}
+        </div>
+      </div>
+
+      <button
+        id="startBtn"
+        onclick="startBattle()"
+        class="w-full py-3.5 rounded-xl font-bold text-base bg-gradient-to-r from-rose-600 to-amber-600 hover:from-rose-500 hover:to-amber-500 shadow-lg shadow-rose-950/50 transition disabled:opacity-50"
+      >
+        🔥 踏上擂台・開始 3 回合攻防
+      </button>
+    </section>
+
+    <!-- ==================== 2. ARENA SCREEN ==================== -->
+    <section id="arenaScreen" class="hidden space-y-5">
+      <!-- Top HUD: Dual HP Bars -->
+      <div class="glass rounded-2xl p-5 shadow-xl">
+        <div class="grid grid-cols-11 items-center gap-3">
+          <!-- Player HP -->
+          <div id="playerHud" class="col-span-5">
+            <div class="flex justify-between text-xs font-bold mb-1.5">
+              <span class="text-cyan-300">🛡️ 防守方（你）</span>
+              <span id="playerHpText" class="text-cyan-200">100 / 100 HP</span>
+            </div>
+            <div class="h-3.5 bg-zinc-800 rounded-full overflow-hidden border border-zinc-700">
+              <div id="playerHpBar" class="hp-bar h-full bg-gradient-to-r from-cyan-500 to-blue-400" style="width: 100%"></div>
+            </div>
+          </div>
+
+          <!-- Round Badge -->
+          <div class="col-span-1 text-center">
+            <div class="text-[10px] uppercase tracking-wider text-zinc-400">Round</div>
+            <div id="roundBadge" class="text-lg font-black text-amber-300">1/3</div>
+          </div>
+
+          <!-- Boss HP -->
+          <div id="bossHud" class="col-span-5">
+            <div class="flex justify-between text-xs font-bold mb-1.5">
+              <span id="bossHpText" class="text-rose-200">100 / 100 HP</span>
+              <span id="bossNameHud" class="text-rose-300">💼 毒舌創投</span>
+            </div>
+            <div class="h-3.5 bg-zinc-800 rounded-full overflow-hidden border border-zinc-700">
+              <div id="bossHpBar" class="hp-bar h-full bg-gradient-to-l from-rose-600 to-orange-400 ml-auto" style="width: 100%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Original Thesis Strip -->
+        <div class="mt-4 pt-3 border-t border-zinc-800 text-xs text-zinc-400">
+          <span class="font-semibold text-zinc-300">📌 你的原始主張：</span>
+          <span id="thesisBanner"></span>
+        </div>
+      </div>
+
+      <!-- Battle Log -->
+      <div id="battleLog" class="space-y-4"></div>
+
+      <!-- Loading Indicator -->
+      <div id="loadingBar" class="hidden glass rounded-xl p-4 flex items-center justify-center gap-3 text-amber-300 text-sm">
+        <svg class="animate-spin h-5 w-5" viewBox="0 0 24 24" fill="none">
+          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+        </svg>
+        <span id="loadingText">正在連線雙代理引擎...</span>
+      </div>
+
+      <!-- Player Defense Input -->
+      <div id="defenseBox" class="glass rounded-2xl p-5 space-y-3">
+        <label for="defenseInput" class="block text-sm font-semibold text-cyan-300">
+          ⚔️ 輪到你反擊／防守：請正面回應對手的質疑
+        </label>
+        <textarea
+          id="defenseInput"
+          rows="3"
+          class="w-full rounded-xl bg-zinc-900/90 border border-zinc-700 focus:border-cyan-400 focus:outline-none p-3.5 text-sm text-zinc-100 placeholder-zinc-500"
+          placeholder="提示：直接給出具體機制、數據或承認限制並提出補強方案，裁判（Agent B）會給更高分！"
+        ></textarea>
+        <div class="flex justify-end">
+          <button
+            id="submitTurnBtn"
+            onclick="submitDefense()"
+            class="px-6 py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 transition disabled:opacity-50"
+          >
+            送出答辯・交由裁判計分 ⚖️
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3. REPORT SCREEN ==================== -->
+    <section id="reportScreen" class="hidden glass rounded-2xl p-6 md:p-8 shadow-2xl space-y-6 mt-6">
+      <div class="text-center border-b border-zinc-800 pb-5">
+        <div id="winnerBadge" class="inline-block px-4 py-1 rounded-full text-xs font-bold mb-2"></div>
+        <h2 id="verdictTitle" class="text-2xl md:text-3xl font-extrabold text-zinc-100"></h2>
+        <p id="verdictSummary" class="text-zinc-400 text-sm mt-2"></p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
+        <!-- Radar Chart -->
+        <div class="bg-zinc-900/70 rounded-xl p-4 border border-zinc-800">
+          <h3 class="text-sm font-bold text-amber-300 mb-2 text-center">📊 五維攻防能力雷達圖</h3>
+          <div class="max-w-[300px] mx-auto">
+            <canvas id="radarChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Strengths & Blindspots -->
+        <div class="space-y-4">
+          <div class="bg-emerald-950/30 border border-emerald-500/30 rounded-xl p-4">
+            <h3 class="text-sm font-bold text-emerald-300 mb-2">✅ 防守亮點</h3>
+            <ul id="strengthsList" class="text-sm text-zinc-200 space-y-1.5 list-disc list-inside"></ul>
+          </div>
+          <div class="bg-rose-950/30 border border-rose-500/30 rounded-xl p-4">
+            <h3 class="text-sm font-bold text-rose-300 mb-2">⚠️ 暴露出的致命盲點</h3>
+            <ul id="blindspotsList" class="text-sm text-zinc-200 space-y-1.5 list-disc list-inside"></ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- Actionable Upgrades -->
+      <div class="bg-cyan-950/30 border border-cyan-500/30 rounded-xl p-5">
+        <h3 class="text-sm font-bold text-cyan-300 mb-2">🚀 具體論點升級建議（可直接改寫進你的報告）</h3>
+        <ul id="upgradesList" class="text-sm text-zinc-200 space-y-2 list-decimal list-inside"></ul>
+      </div>
+
+      <div class="flex justify-center pt-2">
+        <button
+          onclick="resetGame()"
+          class="px-8 py-3 rounded-xl font-bold bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 transition"
+        >
+          🔄 換個主張或對手再戰一場
+        </button>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const PRESETS = [
+      "我想打造一個「AI 大學生期末報告自動化平台」，只要輸入課程主題與字數，AI 就能在 3 分鐘內生成含參考文獻的完整報告，採每次 99 元計費，預估半年內能拿下台灣 10% 大學生市場。",
+      "在我們的專題實驗中，我們用 LoRA 微調 7B 開源模型來取代商用 GPT API，在 200 筆自建測試資料上準確率只掉 1.5%，因此我主張所有中小企業都應該改用本地端小模型，就能直接省下 90% AI 成本。",
+      "我主張軟體工程師應該全面採用永久遠距辦公作為預設制度。寫程式本身就是高度專注的個人腦力工作，強制進辦公室只會增加通勤損耗與無效會議，根本不會提升團隊產出。"
+    ];
+
+    let state = {
+      thesis: "",
+      personaId: "vc",
+      personaName: "毒舌矽谷創投",
+      personaAvatar: "💼",
+      round: 1,
+      playerHp: 100,
+      bossHp: 100,
+      history: []
+    };
+    let radarChartInstance = null;
+
+    function selectPersona(id) {
+      state.personaId = id;
+      document.querySelectorAll(".persona-card").forEach(card => {
+        const isSelected = card.dataset.persona === id;
+        card.classList.toggle("border-rose-500", isSelected);
+        card.classList.toggle("bg-rose-950/30", isSelected);
+        card.classList.toggle("ring-2", isSelected);
+        card.classList.toggle("ring-rose-500/40", isSelected);
+        if (isSelected) {
+          state.personaName = card.dataset.name;
+          state.personaAvatar = card.dataset.avatar;
+        }
+      });
+    }
+    selectPersona("vc");
+
+    function fillPreset(idx) {
+      document.getElementById("thesisInput").value = PRESETS[idx];
+      if (idx === 0) selectPersona("vc");
+      if (idx === 1) selectPersona("professor");
+      if (idx === 2) selectPersona("troll");
+    }
+
+    function showError(msg) {
+      const box = document.getElementById("errorBox");
+      if (!msg) {
+        box.classList.add("hidden");
+        return;
+      }
+      box.textContent = "⚠️ " + msg;
+      box.classList.remove("hidden");
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function setLoading(show, text = "") {
+      const bar = document.getElementById("loadingBar");
+      document.getElementById("loadingText").textContent = text;
+      bar.classList.toggle("hidden", !show);
+      document.getElementById("startBtn").disabled = show;
+      document.getElementById("submitTurnBtn").disabled = show;
+    }
+
+    function updateHud() {
+      document.getElementById("playerHpText").textContent = `${state.playerHp} / 100 HP`;
+      document.getElementById("bossHpText").textContent = `${state.bossHp} / 100 HP`;
+      document.getElementById("playerHpBar").style.width = `${state.playerHp}%`;
+      document.getElementById("bossHpBar").style.width = `${state.bossHp}%`;
+      document.getElementById("roundBadge").textContent = `${state.round}/3`;
+      document.getElementById("bossNameHud").textContent = `${state.personaAvatar} ${state.personaName}`;
+    }
+
+    function triggerShake(elementId) {
+      const el = document.getElementById(elementId);
+      el.classList.remove("shake");
+      void el.offsetWidth;
+      el.classList.add("shake");
+    }
+
+    function appendBossCard(roundNum, attack) {
+      const log = document.getElementById("battleLog");
+      const html = `
+        <div class="glass rounded-2xl p-5 border-l-4 border-l-rose-500">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <div class="flex items-center gap-2">
+              <span class="text-xl">${state.personaAvatar}</span>
+              <span class="font-bold text-rose-300">${escapeHtml(state.personaName)}</span>
+              <span class="text-xs px-2 py-0.5 rounded bg-rose-500/20 text-rose-200 border border-rose-500/30">
+                Agent A • 第 ${roundNum} 回合攻擊
+              </span>
+            </div>
+            <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-orange-500/20 text-orange-300">
+              ⚡ ${escapeHtml(attack.attack_move)}
+            </span>
+          </div>
+          <p class="text-zinc-100 leading-relaxed whitespace-pre-line">${escapeHtml(attack.message)}</p>
+          <div class="mt-3 text-xs text-rose-300/80 bg-rose-950/30 rounded-lg px-3 py-1.5">
+            🎯 鎖定破綻：${escapeHtml(attack.targeted_weakness)}
+          </div>
+        </div>
+      `;
+      log.insertAdjacentHTML("beforeend", html);
+      log.lastElementChild.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    function appendUserCard(roundNum, content) {
+      const log = document.getElementById("battleLog");
+      const html = `
+        <div class="glass rounded-2xl p-5 border-r-4 border-r-cyan-400 ml-4 md:ml-10">
+          <div class="flex items-center justify-between mb-2">
+            <span class="font-bold text-cyan-300">🛡️ 防守方（你）</span>
+            <span class="text-xs text-zinc-400">第 ${roundNum} 回合答辯</span>
+          </div>
+          <p class="text-zinc-100 text-sm leading-relaxed whitespace-pre-line">${escapeHtml(content)}</p>
+        </div>
+      `;
+      log.insertAdjacentHTML("beforeend", html);
+    }
+
+    function appendJudgeCard(roundNum, judge) {
+      const log = document.getElementById("battleLog");
+      const html = `
+        <div class="rounded-2xl p-4 bg-amber-950/25 border border-amber-500/40">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div class="flex items-center gap-2">
+              <span class="font-bold text-amber-300 text-sm">⚖️ 獨立裁判判決（Agent B）</span>
+              <span class="text-xs px-2 py-0.5 rounded bg-amber-500/20 text-amber-200">
+                綜合評分 ${judge.avg_score} / 100
+              </span>
+            </div>
+            <div class="flex gap-2 text-xs font-bold">
+              <span class="px-2.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300">對 Boss 傷害 -${judge.boss_dmg} HP</span>
+              <span class="px-2.5 py-0.5 rounded bg-rose-500/20 text-rose-300">你受到反噬 -${judge.player_dmg} HP</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 text-center mb-3">
+            <div class="bg-zinc-900/80 rounded-lg py-2">
+              <div class="text-[11px] text-zinc-400">邏輯嚴密</div>
+              <div class="font-bold text-amber-200">${judge.logic_score}</div>
+            </div>
+            <div class="bg-zinc-900/80 rounded-lg py-2">
+              <div class="text-[11px] text-zinc-400">證據具體</div>
+              <div class="font-bold text-amber-200">${judge.evidence_score}</div>
+            </div>
+            <div class="bg-zinc-900/80 rounded-lg py-2">
+              <div class="text-[11px] text-zinc-400">切題回應</div>
+              <div class="font-bold text-amber-200">${judge.relevance_score}</div>
+            </div>
+          </div>
+
+          <p class="text-xs text-zinc-200 leading-relaxed mb-1.5">
+            <span class="text-amber-300 font-semibold">判詞：</span>${escapeHtml(judge.ruling_comment)}
+          </p>
+          <p class="text-xs text-zinc-400">
+            <span class="text-amber-400/90 font-semibold">謬誤掃描：</span>${escapeHtml(judge.fallacy_detected)}
+          </p>
+        </div>
+      `;
+      log.insertAdjacentHTML("beforeend", html);
+      log.lastElementChild.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    async function startBattle() {
+      showError("");
+      const thesis = document.getElementById("thesisInput").value.trim();
+      if (thesis.length < 10) {
+        showError("請至少輸入 10 個字的主張，或直接點選上方範例按鈕。");
+        return;
+      }
+
+      state.thesis = thesis;
+      state.round = 1;
+      state.playerHp = 100;
+      state.bossHp = 100;
+      state.history = [];
+
+      document.getElementById("setupScreen").classList.add("hidden");
+      document.getElementById("arenaScreen").classList.remove("hidden");
+      document.getElementById("reportScreen").classList.add("hidden");
+      document.getElementById("defenseBox").classList.add("hidden");
+      document.getElementById("battleLog").innerHTML = "";
+      document.getElementById("thesisBanner").textContent = thesis;
+      updateHud();
+
+      setLoading(true, `🔥 ${state.personaName}（Agent A）正在檢視你的漏洞，準備開場突襲...`);
+
+      try {
+        const res = await fetch("/api/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ thesis, persona_id: state.personaId })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "未知錯誤");
+
+        state.history.push({ role: "boss", content: data.attack.message });
+        appendBossCard(1, data.attack);
+        document.getElementById("defenseBox").classList.remove("hidden");
+        document.getElementById("defenseInput").focus();
+      } catch (err) {
+        showError(err.message);
+        document.getElementById("setupScreen").classList.remove("hidden");
+        document.getElementById("arenaScreen").classList.add("hidden");
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function submitDefense() {
+      showError("");
+      const input = document.getElementById("defenseInput");
+      const defense = input.value.trim();
+      if (defense.length < 5) {
+        showError("請至少輸入 5 個字的答辯內容。");
+        return;
+      }
+
+      const currentRound = state.round;
+      appendUserCard(currentRound, defense);
+      input.value = "";
+      document.getElementById("defenseBox").classList.add("hidden");
+      setLoading(true, "⚖️ 獨立裁判（Agent B）評分中 → 接著交由對手（Agent A）決定反擊...");
+
+      try {
+        const res = await fetch("/api/turn", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            thesis: state.thesis,
+            persona_id: state.personaId,
+            round: currentRound,
+            history: state.history,
+            user_defense: defense,
+            player_hp: state.playerHp,
+            boss_hp: state.bossHp
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "未知錯誤");
+
+        state.history.push({ role: "user", content: defense });
+        state.playerHp = data.player_hp;
+        state.bossHp = data.boss_hp;
+
+        appendJudgeCard(currentRound, data.judge);
+        if (data.judge.player_dmg > 0) triggerShake("playerHud");
+        if (data.judge.boss_dmg > 0) triggerShake("bossHud");
+
+        if (!data.game_over && data.next_attack) {
+          state.round = data.next_round;
+          updateHud();
+          state.history.push({ role: "boss", content: data.next_attack.message });
+          appendBossCard(state.round, data.next_attack);
+          document.getElementById("defenseBox").classList.remove("hidden");
+          input.focus();
+        } else {
+          updateHud();
+          renderReport(data.winner, data.final_report);
+        }
+      } catch (err) {
+        showError(err.message);
+        document.getElementById("defenseBox").classList.remove("hidden");
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function renderReport(winner, report) {
+      const screen = document.getElementById("reportScreen");
+      const badge = document.getElementById("winnerBadge");
+
+      if (winner === "player") {
+        badge.textContent = "🏆 防守成功・論點通過壓力測試";
+        badge.className = "inline-block px-4 py-1 rounded-full text-xs font-bold mb-2 bg-emerald-500/20 text-emerald-300 border border-emerald-500/40";
+      } else if (winner === "boss") {
+        badge.textContent = "💀 防線遭到擊破・論點需要補強";
+        badge.className = "inline-block px-4 py-1 rounded-full text-xs font-bold mb-2 bg-rose-500/20 text-rose-300 border border-rose-500/40";
+      } else {
+        badge.textContent = "⚖️ 勢均力敵・平手收場";
+        badge.className = "inline-block px-4 py-1 rounded-full text-xs font-bold mb-2 bg-amber-500/20 text-amber-300 border border-amber-500/40";
+      }
+
+      document.getElementById("verdictTitle").textContent = report.verdict_title;
+      document.getElementById("verdictSummary").textContent = report.summary;
+
+      const fillList = (id, items) => {
+        document.getElementById(id).innerHTML = items.map(t => `<li>${escapeHtml(t)}</li>`).join("");
+      };
+      fillList("strengthsList", report.strengths);
+      fillList("blindspotsList", report.blindspots);
+      fillList("upgradesList", report.actionable_upgrades);
+
+      screen.classList.remove("hidden");
+      screen.scrollIntoView({ behavior: "smooth" });
+
+      if (radarChartInstance) radarChartInstance.destroy();
+      const ctx = document.getElementById("radarChart").getContext("2d");
+      radarChartInstance = new Chart(ctx, {
+        type: "radar",
+        data: {
+          labels: ["邏輯嚴密", "證據具體", "回應切題", "抗壓穩健", "整體說服力"],
+          datasets: [{
+            label: "本場攻防表現",
+            data: [
+              report.radar.logic,
+              report.radar.evidence,
+              report.radar.relevance,
+              report.radar.composure,
+              report.radar.persuasion
+            ],
+            backgroundColor: "rgba(34, 211, 238, 0.22)",
+            borderColor: "rgba(34, 211, 238, 0.95)",
+            pointBackgroundColor: "#fbbf24",
+            borderWidth: 2
+          }]
+        },
+        options: {
+          scales: {
+            r: {
+              min: 0,
+              max: 100,
+              ticks: { stepSize: 20, color: "#a1a1aa", backdropColor: "transparent" },
+              grid: { color: "rgba(255,255,255,0.12)" },
+              angleLines: { color: "rgba(255,255,255,0.12)" },
+              pointLabels: { color: "#e4e4e7", font: { size: 12 } }
+            }
+          },
+          plugins: { legend: { display: false } }
+        }
+      });
+    }
+
+    function resetGame() {
+      document.getElementById("arenaScreen").classList.add("hidden");
+      document.getElementById("reportScreen").classList.add("hidden");
+      document.getElementById("setupScreen").classList.remove("hidden");
+      showError("");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  </script>
+</body>
+</html>
